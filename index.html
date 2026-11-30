@@ -349,7 +349,10 @@
   .set-line .set-input:focus{outline:none;background:#fdf2f8;border-color:#f472b6;box-shadow:0 0 0 2px rgba(244,114,182,.2)}
   .set-line .set-price{font-size:13px;font-weight:800;color:#3d2d3d;text-align:right;font-variant-numeric:tabular-nums}
   .set-line .set-mini{font-size:9px;color:#a08a9e;font-weight:600}
-  .set-profit{display:flex;justify-content:space-between;align-items:baseline;margin-top:4px;padding:6px 10px;border-radius:10px;font-weight:800;gap:6px;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+  .set-profit .set-profit-main{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex:1 1 100%}
+  .set-profit .set-profit-main .profit-label small{font-size:9px;margin-left:1px}
+  .set-profit .pt-note{flex:1 1 100%;font-size:10px;font-weight:700;color:#b45309;margin-top:2px}
+  .set-profit{flex-wrap:wrap;display:flex;justify-content:space-between;align-items:baseline;margin-top:4px;padding:6px 10px;border-radius:10px;font-weight:800;gap:6px;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
   .set-profit .profit-label{font-size:10px;font-weight:700;opacity:.75;letter-spacing:.3px}
   .set-profit .profit-amount{font-size:20px;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:-.5px;line-height:1;text-shadow:0 1px 2px rgba(255,255,255,.4)}
   .set-profit .profit-margin{font-size:12px;font-weight:800;opacity:.85;margin-left:auto}
@@ -2775,9 +2778,13 @@ function calcProfit(set, costPerUnit, feePercent){
     fee = amazonCatFee(feePercent.cat, price); feeKind='cat';
   }
   else { fee = price * num(feePercent)/100; feeKind='auto'; }
-  const profit = price - cost - shipping - fee;
+  // Amazonポイント（出品者負担）：売値×付与率 を利益から差し引く（販売手数料は売値ベースのまま）
+  const pointRate = num(set.pointRate);
+  const points = pointRate>0 ? Math.floor(price*pointRate/100) : 0;
+  const profitNoPt = price - cost - shipping - fee;
+  const profit = profitNoPt - points;
   const margin = price>0 ? (profit/price*100) : 0;
-  return {price,cost,shipping,fee,profit,margin,feeFixed:(hasAmt||hasRate),feeKind};
+  return {price,cost,shipping,fee,profit,margin,feeFixed:(hasAmt||hasRate),feeKind,points,pointRate,profitNoPt};
 }
 
 /* ===== Amazon カテゴリー別 販売手数料（Amazon出品サービス公式の料金表・税抜） =====
@@ -4001,14 +4008,13 @@ function renderMallCell(p,mall){
             onclick="event.stopPropagation()"
             oninput="updateSetLive('${p.id}','${mall}',${_si},'shipping',this.value,'${_uid}')"
             onkeydown="if(event.key==='Enter')this.blur()"></div>
+          ${mall==='amazon'?`<div class="set-input-wrap" title="Amazonポイント付与率（%）。出品者負担として利益から差し引きます"><span class="set-input-label">pt</span><input type="number" class="set-input" min="0" max="50" step="1" value="${num(s.pointRate)||''}" placeholder="%" style="width:34px"
+            onclick="event.stopPropagation()"
+            oninput="updateSetLive('${p.id}','${mall}',${_si},'pointRate',this.value,'${_uid}')"
+            onkeydown="if(event.key==='Enter')this.blur()"><span class="set-input-label">%</span></div>`:''}
         </div>
       </div>
-      <div class="set-profit ${cls}${excellent?' excellent':''}" id="setprofit_${_uid}">
-        <span class="profit-label">利益</span>
-        ${excellent?'<span class="excellent-badge">🏆優秀</span>':''}
-        <span class="profit-amount">¥${fmt(r.profit)}</span>
-        <span class="profit-margin">${pct(r.margin)}</span>
-      </div>
+      <div class="set-profit ${cls}${excellent?' excellent':''}" id="setprofit_${_uid}">${setProfitInner(r)}</div>
       ${cartHtml}
     </div>`;
   };
@@ -4328,6 +4334,7 @@ function renderSetRow(mall, set){
   const row = document.createElement('div');
   row.className='set-row';
   row.dataset.mall=mall;
+  if(num(set.pointRate)>0) row.dataset.pointRate = String(num(set.pointRate));
   const asinTargetHtml = mall==='amazon' ? `
     <div><label class="field">対象ASIN</label><select data-k="asinTarget">
       <option value="main" ${(!set.asinTarget||set.asinTarget==='main')?'selected':''}>ASIN①</option>
@@ -4834,7 +4841,8 @@ function collectSets(mall){
       shipping: num(row.querySelector('[data-k=shipping]').value),
       ...(feeMode==='amount' && feeVal!=='' ? {feeAmount: num(feeVal)} : {}),
       ...(feeMode==='rate'   && feeVal!=='' ? {feeRate:   num(feeVal)} : {}),
-      ...(at ? {asinTarget: at.value || 'main'} : {})
+      ...(at ? {asinTarget: at.value || 'main'} : {}),
+      ...(row.dataset.pointRate ? {pointRate: num(row.dataset.pointRate)} : {})
     });
   });
   return out;
@@ -4872,6 +4880,12 @@ function onLowestInput(mall){
 }
 
 /* ===== セット売値・送料のリアルタイム更新 ===== */
+function setProfitInner(r){
+  const excellent = r.profit>=600;
+  const ptNote = r.points>0 ? `<div class="pt-note" title="Amazonポイント${r.pointRate}%（${fmt(r.points)}pt＝¥${fmt(r.points)}）を出品者負担として差し引いた利益です">🎁pt${r.pointRate}% −¥${fmt(r.points)}／ptなし ¥${fmt(r.profitNoPt)}</div>` : '';
+  return `<div class="set-profit-main"><span class="profit-label">利益${r.points>0?'<small>(pt込)</small>':''}</span>${excellent?'<span class="excellent-badge">🏆優秀</span>':''}<span class="profit-amount">¥${fmt(r.profit)}</span><span class="profit-margin">${pct(r.margin)}</span></div>${ptNote}`;
+}
+
 function updateSetLive(pid, mall, si, field, val, uid){
   var p = state.products.find(function(x){ return x.id===pid; });
   if(!p) return;
@@ -4889,18 +4903,16 @@ function updateSetLive(pid, mall, si, field, val, uid){
   var profitEl = document.getElementById('setprofit_'+uid);
   if(profitEl){
     profitEl.className = 'set-profit ' + cls + (excellent?' excellent':'');
-    profitEl.innerHTML = '<span class="profit-label">利益</span>'
-      + (excellent?'<span class="excellent-badge">🏆優秀</span>':'')
-      + '<span class="profit-amount">¥'+fmt(r.profit)+'</span>'
-      + '<span class="profit-margin">'+pct(r.margin)+'</span>';
+    profitEl.innerHTML = setProfitInner(r);
   }
   // Debounced save
   clearTimeout(window._setLiveTimer);
   window._setLiveTimer = setTimeout(function(){
-    var label = field==='price' ? '売値' : '送料';
+    var label = field==='price' ? '売値' : field==='pointRate' ? 'ポイント' : '送料';
     var mallName = ({amazon:'Amazon',rakuten:'楽天',yahoo:'Yahoo',qoo10:'Qoo10'})[mall]||mall;
+    var fv = function(v){ return field==='pointRate' ? (num(v)+'%') : ('¥'+fmt(v)); };
     p.history = p.history || [];
-    p.history.push({at:new Date().toISOString(), note:'一覧から編集', changes:['【'+mallName+'】'+label+': ¥'+fmt(oldVal)+' → ¥'+fmt(s[field])]});
+    p.history.push({at:new Date().toISOString(), note:'一覧から編集', changes:['【'+mallName+'】'+label+': '+fv(oldVal)+' → '+fv(s[field])]});
     if(p.history.length>50) p.history = p.history.slice(-50);
     p.updatedAt = new Date().toISOString();
     saveState();
