@@ -1917,6 +1917,25 @@
 <div class="toast" id="toast"></div>
 
 <script>
+// ===== 新しい版の自動読み込み（GitHub Pagesのキャッシュ対策） =====
+// 開いた時に最新版をサーバーから取り直し、ブラウザが覚えていた古い版と違えば1回だけ再読み込みする
+(async function(){
+  if(location.protocol!=='https:') return;
+  try{
+    const u = location.pathname;
+    let old = null;
+    try{ const r0 = await fetch(u,{cache:'only-if-cached',mode:'same-origin'}); if(r0.ok) old = await r0.text(); }catch(e){}
+    const r1 = await fetch(u,{cache:'reload'});
+    if(!r1.ok) return;
+    const fresh = await r1.text();
+    if(old!==null && old!==fresh){
+      const key='tbrain_autoupd', tag=String(fresh.length);
+      if(sessionStorage.getItem(key)===tag) return;
+      sessionStorage.setItem(key,tag);
+      location.reload();
+    }
+  }catch(e){}
+})();
 /* =============================================================
    商品リサーチDB - モール別販売管理ツール (v3)
    一覧インライン編集・カラフル表示
