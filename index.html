@@ -404,6 +404,13 @@
   .badge.rakuten{background:var(--rakuten);color:#fff}
   .badge.yahoo{background:var(--yahoo);color:#fff}
 
+  .next-code{display:flex;align-items:center;gap:4px;margin-top:4px;font-size:11px;flex-wrap:wrap}
+  .next-code:empty{display:none}
+  .next-code .nc-label{color:#64748b;font-weight:700}
+  .next-code .nc-val{font-family:monospace;font-size:13px;color:#7c3aed;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:4px;padding:1px 6px;user-select:all}
+  .next-code .nc-btn{border:1px solid #ddd6fe;background:#fff;border-radius:4px;padding:1px 6px;font-size:11px;cursor:pointer}
+  .next-code .nc-btn:hover{background:#f5f3ff}
+  .next-code .nc-btn.done{background:#dcfce7;border-color:#86efac}
   .set-row{display:grid;grid-template-columns:84px 82px 54px 88px 76px 128px 82px 74px 30px;gap:6px;align-items:end;margin-bottom:8px;padding:9px;background:#fff;border-radius:8px;border:1px solid var(--border)}
   .set-row[data-mall="amazon"]{grid-template-columns:80px 68px 76px 50px 86px 74px 128px 80px 72px 30px}
   /* 数値入力のスピナー矢印を消す（欄を広く使えるように） */
@@ -1666,11 +1673,13 @@
             <label class="field">相乗り番号 *</label>
             <input type="text" id="f_code" placeholder="例: J0015（自動で -a が付きます）" oninput="checkAllCodes()" onblur="this.value=normalizeParentCode(this.value);checkAllCodes()">
             <div id="codeDupWarn" class="dup-warn" style="display:none"></div>
+            <div class="next-code" id="nextParentWrap"></div>
           </div>
           <div>
             <label class="field">商品コード</label>
             <input type="text" id="f_productCode" placeholder="例: 0412" oninput="checkDupCode('productCode')">
             <div id="productCodeDupWarn" class="dup-warn" style="display:none"></div>
+            <div class="next-code" id="nextPCWrap"></div>
           </div>
           <div style="grid-column:1/-1">
             <label class="field" style="margin-bottom:6px"><span class="badge amazon">A</span> ASIN（Amazon）— 最大4つ登録可 ※各ASINに相乗り番号を設定できます</label>
@@ -3449,6 +3458,24 @@ function updateLatestCodeBadge(){
   allPC.sort((a,b)=> b.num - a.num);
   amazonEl.textContent = allPC.length ? allPC[0].code : '—';
 }
+// 次の番号（最大番号＋1。桁数・前後の文字はそのまま）
+function _nextOf(list){
+  let best=null, bestN=-1;
+  list.forEach(c=>{ if(!c) return; const m=String(c).match(/\d+/g); if(!m) return; const n=Math.max(...m.map(x=>parseInt(x,10))); if(n>bestN){bestN=n;best=String(c);} });
+  if(best===null) return '';
+  const runs=[...best.matchAll(/\d+/g)]; const r=runs.find(x=>parseInt(x[0],10)===bestN);
+  const nx=String(bestN+1).padStart(r[0].length,'0');
+  return best.slice(0,r.index)+nx+best.slice(r.index+r[0].length);
+}
+function renderNextCodes(){
+  const parents=[], pcs=[];
+  state.products.forEach(p=>{ [p.code,p.asinCode1,p.asinCode2,p.asinCode3,p.asinCode4].forEach(c=>c&&parents.push(c)); if(p.productCode) pcs.push(p.productCode); });
+  const np=_nextOf(parents), npc=_nextOf(pcs);
+  const chip=(val,fid,kind)=> val ? `<span class="nc-label" title="次の${kind}">次→</span><b class="nc-val">${esc(val)}</b><button type="button" class="nc-btn" title="コピー" onclick="copyAsin('${esc(val)}',this,'次の${kind}')">📋</button><button type="button" class="nc-btn nc-fill" title="この番号を入力欄に入れる" onclick="const f=document.getElementById('${fid}');f.value='${esc(val)}';f.dispatchEvent(new Event('input'));f.dispatchEvent(new Event('blur'))">入れる</button>` : '';
+  const a=document.getElementById('nextParentWrap'), b=document.getElementById('nextPCWrap');
+  if(a) a.innerHTML=chip(np,'f_code','相乗り番号');
+  if(b) b.innerHTML=chip(npc,'f_productCode','商品コード');
+}
 function copyLatest(type){
   const id = type==='parent' ? 'latestParentCode' : 'latestAmazonCode';
   const code = document.getElementById(id).textContent;
@@ -4199,6 +4226,7 @@ function openProductModal(id){
 
   document.getElementById('f_code').value = p?.code || '';
   document.getElementById('f_productCode').value = p?.productCode || '';
+  try{ renderNextCodes(); }catch(e){}
   checkDupCode('code'); checkDupCode('productCode');
   document.getElementById('f_asin').value = p?.asin || '';
   document.getElementById('f_asin2').value = p?.asin2 || '';
